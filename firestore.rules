@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: usuarios/{uid}/tareas
+// Document ID: {tareaId}
+// Fields:
+//   - propietario: string (required, immutable) - Must equal the parent path {uid}
+//   - titulo: string (required, non-empty after trim, max 200 chars) - Task title
+//   - estado: string (required, enum: 'pendiente' | 'completa') - Task status
+//   - fechaLimite: timestamp (required) - Task due date/time
+//   - actualizadoEn: timestamp (required) - Last update timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that all required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate task document schema, types, and field constraints
+    function isValidTarea(data, uid) {
+      let allowedFields = ['propietario', 'titulo', 'estado', 'fechaLimite', 'actualizadoEn'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.propietario is string &&
+             data.propietario == uid &&
+             data.titulo is string &&
+             data.titulo.trim().size() > 0 &&
+             data.titulo.size() <= 200 &&
+             data.estado is string &&
+             data.estado in ['pendiente', 'completa'] &&
+             data.fechaLimite is timestamp &&
+             data.actualizadoEn is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /usuarios/{uid}/tareas/{tareaId} {
+      // Only the owning authenticated user can read or delete their tasks
+      allow read, delete: if isOwner(uid);
+
+      // Only the owning authenticated user can create a valid task
+      allow create: if isOwner(uid) &&
+                       isValidTarea(request.resource.data, uid);
+
+      // Only the owning authenticated user can update their task,
+      // maintaining full schema validity and propietario immutability
+      allow update: if isOwner(uid) &&
+                       areImmutableFieldsUnchanged(['propietario']) &&
+                       isValidTarea(request.resource.data, uid);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

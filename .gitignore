@@ -1,0 +1,18 @@
+# Secrets & local env
+.env
+.env.*
+firebase-debug.log
+**/google-services.json
+**/GoogleService-Info.plist
+**/*firebase-adminsdk*.json
+agenda_academica/lib/firebase_options.dart
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Node tools (presentation generator)
+node_modules/
